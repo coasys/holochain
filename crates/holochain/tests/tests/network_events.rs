@@ -1,5 +1,5 @@
 use hdk::prelude::*;
-use holochain::conductor::{ConductorNetworkState, NetworkEvent};
+use holochain::conductor::conductor::{ConductorNetworkState, NetworkEvent};
 use holochain::sweettest::*;
 use std::time::Duration;
 
@@ -115,11 +115,11 @@ async fn test_multi_conductor_network_events_no_retry() {
             api.create(CreateInput::new(
                 EntryDefLocation::CapGrant,
                 EntryVisibility::Public,
-                Entry::CapGrant(CapGrantEntry {
-                    tag: "".into(),
-                    access: ().into(),
-                    functions: GrantedFunctions::All,
-                }),
+                Entry::CapGrant(CapGrantEntry::new_zome_call_grant(
+                    "".into(),
+                    ().into(),
+                    GrantedFunctions::All,
+                )),
                 ChainTopOrdering::Relaxed,
             ))?;
             Ok(())
@@ -335,11 +335,11 @@ async fn test_demonstrates_race_condition_without_await() {
         api.create(CreateInput::new(
             EntryDefLocation::CapGrant,
             EntryVisibility::Public,
-            Entry::CapGrant(CapGrantEntry {
-                tag: "".into(),
-                access: ().into(),
-                functions: GrantedFunctions::All,
-            }),
+            Entry::CapGrant(CapGrantEntry::new_zome_call_grant(
+                "".into(),
+                ().into(),
+                GrantedFunctions::All,
+            )),
             ChainTopOrdering::Relaxed,
         ))?;
         Ok(())
