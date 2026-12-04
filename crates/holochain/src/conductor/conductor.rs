@@ -2658,7 +2658,7 @@ mod app_status_impls {
         ) -> ConductorResult<()> {
             let _resource_guard = self.dna_resource_lock.read().await;
             self.clone()
-                .create_cells_and_startup_inner(cell_ids, config_override)
+                .create_cells_and_startup_inner(cell_ids, app_config_override)
                 .await
         }
 
@@ -2666,7 +2666,7 @@ mod app_status_impls {
         pub(super) async fn create_cells_and_startup_inner(
             self: Arc<Self>,
             cell_ids: impl Iterator<Item = CellId>,
-            config_override: Option<CellConfigOverrides>,
+            app_config_override: Option<CellConfigOverrides>,
         ) -> ConductorResult<()> {
             let cells_to_create = cell_ids.map(|cell_id| {
                 let handle = self.clone();
