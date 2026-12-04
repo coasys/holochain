@@ -7835,8 +7835,7 @@ dependencies = [
 [[package]]
 name = "sqlx"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "378620ccc25c62c89d8be1c819e76a88d59bdcc3304733330788948e619bfd71"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "sqlx-core",
  "sqlx-macros",
@@ -7848,8 +7847,7 @@ dependencies = [
 [[package]]
 name = "sqlx-core"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05b44e85bf579a8eeb4ceaa77a3a523baf2bf0e9bac7e40f405d537b5d2d5ccb"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -7882,8 +7880,7 @@ dependencies = [
 [[package]]
 name = "sqlx-macros"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd2b84f2bc39a5705ef27ec785a11c934a41bbd4a24941e257927cddc26b60bf"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7895,8 +7892,7 @@ dependencies = [
 [[package]]
 name = "sqlx-macros-core"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8d96de5fdc85a5c4ec813432b523ec637e80ba98f046555f75f7908ddac7c3"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "cfg-if",
  "dotenvy",
@@ -7921,8 +7917,7 @@ dependencies = [
 [[package]]
 name = "sqlx-mysql"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90b8020fe17c5f2c245bfa2505d7ef59c5604839527c740266ad2214acebea27"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "bitflags 2.13.1",
  "byteorder",
@@ -7947,8 +7942,7 @@ dependencies = [
 [[package]]
 name = "sqlx-postgres"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87a2bdd6e83f6b3ea525ca9fee568030508b58355a43d0b2c1674d5f79dcd65e"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "atoi",
  "base64 0.22.1",
@@ -7982,8 +7976,7 @@ dependencies = [
 [[package]]
 name = "sqlx-sqlite"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "488e99c397a62007e4229aec669a179816339afc6d2620ca6fa420dbee2e982c"
+source = "git+https://github.com/coasys/sqlx.git?branch=sqlite-libsqlite3-sys-0.38-compat#718385525f02ff6ea7a748071ccd0d0bb57ccf66"
 dependencies = [
  "atoi",
  "flume",
@@ -10272,3 +10265,18 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
+
+[[patch.unused]]
+name = "hc_seed_bundle"
+version = "0.7.1"
+source = "git+https://github.com/coasys/lair.git?branch=0.7.1-coasys-rusqlite-0.40#aa34e2536a4ad50009c4891d5f581b6257bd5864"
+
+[[patch.unused]]
+name = "lair_keystore"
+version = "0.7.1"
+source = "git+https://github.com/coasys/lair.git?branch=0.7.1-coasys-rusqlite-0.40#aa34e2536a4ad50009c4891d5f581b6257bd5864"
+
+[[patch.unused]]
+name = "lair_keystore_api"
+version = "0.7.1"
+source = "git+https://github.com/coasys/lair.git?branch=0.7.1-coasys-rusqlite-0.40#aa34e2536a4ad50009c4891d5f581b6257bd5864"
