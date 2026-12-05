@@ -1059,14 +1059,11 @@ impl HolochainP2pActor {
                 config.get_module_config().unwrap_or_default();
             iroh_transport_config.iroh_transport.relay_url = Some(relay_url.clone());
             // Kitsune reads auth_material_relay_base64 only from a per-space
-            // override. Leave the transport builder's own relay credential in
-            // place for the default space. One login covers bootstrap and relay
-            // when the space does not name a separate relay credential.
-            let relay_auth = space_overrides
-                .base64_relay_auth_material
-                .clone()
-                .or_else(|| space_overrides.base64_auth_material.clone());
-            if let Some(relay_auth) = relay_auth {
+            // override. The conductor binds that credential to the relay URL
+            // it was configured next to; do not invent one from bootstrap
+            // auth here. A merged relay URL may name a different relay, and
+            // the bootstrap secret must not be sent there.
+            if let Some(relay_auth) = space_overrides.base64_relay_auth_material.clone() {
                 iroh_transport_config
                     .iroh_transport
                     .auth_material_relay_base64 = Some(relay_auth);
@@ -3131,10 +3128,11 @@ mod tests {
         );
     }
 
-    /// Nico: the gated bootstrap and the gated relay share one login.
-    /// A relay URL with no relay credential reuses `base64_auth_material`.
+    /// Bootstrap auth stays on the bootstrap module. The conductor decides
+    /// when that secret may also be the relay credential and writes
+    /// `base64_relay_auth_material` before this actor runs.
     #[tokio::test(flavor = "multi_thread")]
-    async fn relay_auth_falls_back_to_bootstrap_auth() {
+    async fn bootstrap_auth_is_not_copied_onto_the_relay() {
         let actor = test_p2p_actor_iroh().await;
         let actor_p2p: Arc<HolochainP2pActor> =
             Arc::downcast(actor).expect("failed to downcast actor");
@@ -3153,13 +3151,23 @@ mod tests {
         let iroh_transport_config: kitsune2_transport_iroh::IrohTransportModConfig = overrides
             .get_module_config()
             .expect("failed to get iroh transport config");
-        assert_eq!(
+        assert!(
             iroh_transport_config
                 .iroh_transport
                 .auth_material_relay_base64
+                .is_none(),
+            "bootstrap auth must not be copied onto the relay"
+        );
+
+        let bootstrap_config: kitsune2_core::factories::CoreBootstrapModConfig = overrides
+            .get_module_config()
+            .expect("failed to get bootstrap config");
+        assert_eq!(
+            bootstrap_config
+                .core_bootstrap
+                .auth_material_base64
                 .as_deref(),
             Some("c2FtZS1sb2dpbg=="),
-            "unset relay auth falls back to the space bootstrap auth"
         );
     }
 

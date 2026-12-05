@@ -2630,7 +2630,8 @@ mod app_status_impls {
                 (Some(app), None) => Some(app),
                 (app, Some(conductor)) => {
                     let mut merged = app.unwrap_or_default();
-                    conductor.fill_cell_overrides(&mut merged);
+                    conductor
+                        .fill_cell_overrides(&mut merged, self.config.network.relay_url.as_str());
                     if merged.is_overriding() {
                         Some(merged)
                     } else {

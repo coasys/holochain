@@ -7,7 +7,10 @@
 ///
 /// This struct holds optional override values for Cell configurations
 /// such as bootstrap URLs, relay server URLs, and authentication material.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+///
+/// [`Debug`] redacts both auth fields. The values are still stored in full
+/// and compared by [`PartialEq`].
+#[derive(Default, Clone, PartialEq, Eq)]
 pub struct CellConfigOverrides {
     /// URL of the bootstrap server to use for all Cells created
     /// for an app. If not overridden, the bootstrap server
@@ -29,10 +32,34 @@ pub struct CellConfigOverrides {
     /// The conductor-wide relay credential stays on the transport builder so
     /// the default space can still use it; setting this does not clear it.
     ///
-    /// When `relay_url` is set and this is `None`, the space reuses
-    /// `base64_auth_material` (the gated bootstrap and relay share one login).
-    /// When `relay_url` is unset, this value is not applied.
+    /// When the effective relay URL is the conductor space override's own
+    /// relay URL, and that URL is not the conductor's public default relay,
+    /// an unset value is filled from `base64_auth_material` (the gated
+    /// bootstrap and relay share one login). A different relay URL does not
+    /// inherit either credential. When `relay_url` is unset, this value is
+    /// not applied.
     pub base64_relay_auth_material: Option<String>,
+}
+
+impl std::fmt::Debug for CellConfigOverrides {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CellConfigOverrides")
+            .field("bootstrap_url", &self.bootstrap_url)
+            .field("relay_url", &self.relay_url)
+            .field(
+                "base64_auth_material",
+                &redacted_auth(&self.base64_auth_material),
+            )
+            .field(
+                "base64_relay_auth_material",
+                &redacted_auth(&self.base64_relay_auth_material),
+            )
+            .finish()
+    }
+}
+
+fn redacted_auth(secret: &Option<String>) -> Option<&'static str> {
+    secret.as_ref().map(|_| "<redacted>")
 }
 
 impl CellConfigOverrides {
@@ -100,5 +127,35 @@ mod tests {
             base64_relay_auth_material: Some("cmVsYXk=".to_string()),
         };
         assert!(overrides.is_overriding());
+    }
+
+    #[test]
+    fn debug_redacts_auth_material() {
+        let bootstrap_secret = "super-secret-bootstrap-token-9f3a";
+        let relay_secret = "super-secret-relay-token-9f3a";
+        let overrides = CellConfigOverrides {
+            bootstrap_url: Some("https://boot.example".to_string()),
+            relay_url: Some("https://relay.example".to_string()),
+            base64_auth_material: Some(bootstrap_secret.to_string()),
+            base64_relay_auth_material: Some(relay_secret.to_string()),
+        };
+
+        let rendered = format!("{overrides:?}");
+        assert!(
+            !rendered.contains(bootstrap_secret),
+            "bootstrap secret leaked into Debug: {rendered}"
+        );
+        assert!(
+            !rendered.contains(relay_secret),
+            "relay secret leaked into Debug: {rendered}"
+        );
+        assert!(
+            rendered.contains("<redacted>"),
+            "Debug should mark a set secret as redacted: {rendered}"
+        );
+        assert!(
+            rendered.contains("https://relay.example"),
+            "relay URL is not a secret and stays visible: {rendered}"
+        );
     }
 }

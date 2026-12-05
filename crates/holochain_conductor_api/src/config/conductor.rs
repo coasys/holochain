@@ -323,7 +323,7 @@ pub enum ReportConfig {
 ///
 /// These override the default bootstrap_url, relay_url, and auth material
 /// for specific spaces/DNAs.
-#[derive(Clone, Deserialize, Serialize, Debug, PartialEq, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct SpaceNetworkOverride {
     /// Override the bootstrap server URL for this space.
@@ -348,11 +348,45 @@ pub struct SpaceNetworkOverride {
     /// config override, not on the global module config. The conductor-wide
     /// `base64_auth_material_relay` stays on the transport builder.
     ///
-    /// When `relay_url` is set and this is `None`, the p2p actor reuses
-    /// `base64_auth_material` for the relay (one login for both). When
-    /// `relay_url` is unset, the value is not applied.
+    /// Applied only when the effective relay URL is [`Self::relay_url`] and
+    /// that URL is not the conductor-wide public relay. When this is `None`
+    /// in that same case, [`Self::base64_auth_material`] is used instead
+    /// (one login for the trusted bootstrap and relay pair). A manifest that
+    /// names another relay, or a space that repeats the public default relay,
+    /// does not inherit either credential.
     #[serde(default)]
     pub base64_relay_auth_material: Option<String>,
+}
+
+impl std::fmt::Debug for SpaceNetworkOverride {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpaceNetworkOverride")
+            .field("bootstrap_url", &self.bootstrap_url)
+            .field("relay_url", &self.relay_url)
+            .field(
+                "base64_auth_material",
+                &redacted_auth(&self.base64_auth_material),
+            )
+            .field(
+                "base64_relay_auth_material",
+                &redacted_auth(&self.base64_relay_auth_material),
+            )
+            .finish()
+    }
+}
+
+fn redacted_auth(secret: &Option<String>) -> Option<&'static str> {
+    secret.as_ref().map(|_| "<redacted>")
+}
+
+/// Compare relay URLs the way Kitsune decides two relays are the same.
+///
+/// A trailing slash is not a different destination.
+fn same_relay_url(left: &str, right: &str) -> bool {
+    fn key(url: &str) -> &str {
+        url.trim().trim_end_matches('/')
+    }
+    key(left) == key(right)
 }
 
 impl SpaceNetworkOverride {
@@ -360,9 +394,18 @@ impl SpaceNetworkOverride {
     ///
     /// Values already present on `merged` win. Auth fields are not on the app
     /// manifest, so they arrive only through this path.
+    ///
+    /// `conductor_default_relay_url` is [`NetworkConfig::relay_url`], the
+    /// public relay every space uses when it does not name one. The relay
+    /// credential on this override, or the bootstrap credential when no relay
+    /// credential is set, is copied only when the effective relay URL is the
+    /// relay URL configured next to that credential. Repeating the public
+    /// default is not that destination: Kitsune would still present the
+    /// credential to it.
     pub fn fill_cell_overrides(
         &self,
         merged: &mut holochain_types::cell_config_overrides::CellConfigOverrides,
+        conductor_default_relay_url: &str,
     ) {
         if merged.bootstrap_url.is_none() {
             merged.bootstrap_url = self.bootstrap_url.as_ref().map(|u| u.to_string());
@@ -374,8 +417,31 @@ impl SpaceNetworkOverride {
             merged.base64_auth_material = self.base64_auth_material.clone();
         }
         if merged.base64_relay_auth_material.is_none() {
-            merged.base64_relay_auth_material = self.base64_relay_auth_material.clone();
+            merged.base64_relay_auth_material =
+                self.relay_credential_for(merged.relay_url.as_deref(), conductor_default_relay_url);
         }
+    }
+
+    /// Relay credential bound to this override's own relay URL.
+    ///
+    /// `None` when the effective URL is missing, names a different relay, or
+    /// repeats the conductor's public default relay.
+    fn relay_credential_for(
+        &self,
+        effective_relay_url: Option<&str>,
+        conductor_default_relay_url: &str,
+    ) -> Option<String> {
+        let effective = effective_relay_url?;
+        let configured = self.relay_url.as_ref()?;
+        if !same_relay_url(effective, configured.as_str()) {
+            return None;
+        }
+        if same_relay_url(effective, conductor_default_relay_url) {
+            return None;
+        }
+        self.base64_relay_auth_material
+            .clone()
+            .or_else(|| self.base64_auth_material.clone())
     }
 }
 
@@ -1308,7 +1374,7 @@ admin_interfaces:
             base64_auth_material: Some("YXBw".to_string()),
             ..Default::default()
         };
-        conductor.fill_cell_overrides(&mut merged);
+        conductor.fill_cell_overrides(&mut merged, "https://public-default.example/");
         assert_eq!(
             merged.bootstrap_url.as_deref(),
             Some("https://app-boot.tld")
@@ -1321,6 +1387,144 @@ admin_interfaces:
         assert_eq!(
             merged.base64_relay_auth_material.as_deref(),
             Some("cmVsYXk=")
+        );
+    }
+
+    #[test]
+    fn space_override_omits_relay_credential_for_other_relay_url() {
+        use holochain_types::cell_config_overrides::CellConfigOverrides;
+
+        let bootstrap_secret = "Ym9vdC1zZWNyZXQ=";
+        let relay_secret = "cmVsYXktc2VjcmV0";
+        let conductor = SpaceNetworkOverride {
+            bootstrap_url: Some(url2::url2!("https://gated-boot.example")),
+            relay_url: Some(url2::url2!("https://gated-relay.example/relay")),
+            base64_auth_material: Some(bootstrap_secret.to_string()),
+            base64_relay_auth_material: Some(relay_secret.to_string()),
+        };
+        let mut merged = CellConfigOverrides {
+            relay_url: Some("https://other-relay.example/relay".to_string()),
+            ..Default::default()
+        };
+        conductor.fill_cell_overrides(&mut merged, "https://public-default.example/");
+
+        assert_eq!(
+            merged.relay_url.as_deref(),
+            Some("https://other-relay.example/relay")
+        );
+        assert!(
+            !super::same_relay_url(
+                merged.relay_url.as_deref().unwrap(),
+                conductor.relay_url.as_ref().unwrap().as_str()
+            ),
+            "fixture must name a relay other than the one next to the credential"
+        );
+        assert!(
+            merged.base64_relay_auth_material.is_none(),
+            "a manifest-selected relay must not inherit the conductor relay credential"
+        );
+        assert_eq!(
+            merged.base64_auth_material.as_deref(),
+            Some(bootstrap_secret),
+            "bootstrap auth stays available for the bootstrap server"
+        );
+    }
+
+    #[test]
+    fn space_override_omits_relay_credential_when_url_repeats_default() {
+        use holochain_types::cell_config_overrides::CellConfigOverrides;
+
+        let default_relay = "https://use1-1.relay.n0.iroh-canary.iroh.link.";
+        let conductor = SpaceNetworkOverride {
+            bootstrap_url: Some(url2::url2!("https://private-boot.example")),
+            relay_url: Some(url2::url2!("{}", default_relay)),
+            base64_auth_material: Some("cHJpdmF0ZS1ib290".to_string()),
+            base64_relay_auth_material: Some("cHJpdmF0ZS1yZWxheQ==".to_string()),
+        };
+        let mut merged = CellConfigOverrides::default();
+        conductor.fill_cell_overrides(&mut merged, default_relay);
+
+        let effective = merged.relay_url.as_deref().expect("relay url filled");
+        assert!(
+            super::same_relay_url(effective, default_relay),
+            "fixture must repeat the conductor default relay, got {effective}"
+        );
+        assert!(
+            merged.base64_relay_auth_material.is_none(),
+            "repeating the public default relay must not inherit a credential"
+        );
+        assert_eq!(
+            merged.base64_auth_material.as_deref(),
+            Some("cHJpdmF0ZS1ib290")
+        );
+    }
+
+    #[test]
+    fn space_override_applies_relay_credential_for_matching_relay_url() {
+        use holochain_types::cell_config_overrides::CellConfigOverrides;
+
+        let default_relay = "https://public-default.example";
+        let conductor = SpaceNetworkOverride {
+            bootstrap_url: Some(url2::url2!("https://gated-boot.example")),
+            relay_url: Some(url2::url2!("https://gated-relay.example/relay")),
+            base64_auth_material: Some("c2FtZS1sb2dpbg==".to_string()),
+            base64_relay_auth_material: None,
+        };
+
+        let mut from_manifest = CellConfigOverrides {
+            relay_url: Some("https://gated-relay.example/relay".to_string()),
+            ..Default::default()
+        };
+        conductor.fill_cell_overrides(&mut from_manifest, default_relay);
+        assert!(
+            super::same_relay_url(
+                from_manifest.relay_url.as_deref().unwrap(),
+                conductor.relay_url.as_ref().unwrap().as_str()
+            ),
+            "fixture must keep the relay URL configured next to the credential"
+        );
+        assert_eq!(
+            from_manifest.base64_relay_auth_material.as_deref(),
+            Some("c2FtZS1sb2dpbg=="),
+            "matching relay URL falls back to the bootstrap login"
+        );
+
+        let mut from_conductor = CellConfigOverrides::default();
+        conductor.fill_cell_overrides(&mut from_conductor, default_relay);
+        assert_eq!(
+            from_conductor.base64_relay_auth_material.as_deref(),
+            Some("c2FtZS1sb2dpbg=="),
+            "unset manifest relay URL uses the conductor relay and its credential"
+        );
+    }
+
+    #[test]
+    fn space_override_debug_redacts_auth_material() {
+        let bootstrap_secret = "super-secret-bootstrap-token-9f3a";
+        let relay_secret = "super-secret-relay-token-9f3a";
+        let over = SpaceNetworkOverride {
+            bootstrap_url: Some(url2::url2!("https://boot.example")),
+            relay_url: Some(url2::url2!("https://relay.example")),
+            base64_auth_material: Some(bootstrap_secret.to_string()),
+            base64_relay_auth_material: Some(relay_secret.to_string()),
+        };
+
+        let rendered = format!("{over:?}");
+        assert!(
+            !rendered.contains(bootstrap_secret),
+            "bootstrap secret leaked into Debug: {rendered}"
+        );
+        assert!(
+            !rendered.contains(relay_secret),
+            "relay secret leaked into Debug: {rendered}"
+        );
+        assert!(
+            rendered.contains("<redacted>"),
+            "Debug should mark a set secret as redacted: {rendered}"
+        );
+        assert!(
+            rendered.contains("relay.example"),
+            "relay URL is not a secret and stays visible: {rendered}"
         );
     }
 
