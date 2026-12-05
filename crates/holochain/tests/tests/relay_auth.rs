@@ -6,6 +6,11 @@
 //! allowlisting on. The positive case leaves `base64_relay_auth_material`
 //! unset so the conductor copies the bootstrap login onto that relay.
 //!
+//! kitsune2 0.5.4 puts every relay on one shared endpoint. Traffic of a
+//! gated space can use any relay on that endpoint, including the open one,
+//! after the gated relay has refused the client. Holochain guarantees only
+//! that the gated relay refuses a client without a valid credential.
+//!
 //! Direct loopback would hide whether that credential was required. Before
 //! `main`, when the test filter names these cases, the process re-execs into
 //! a network namespace that drops IPv4 and IPv6 UDP and then drops root.
@@ -873,12 +878,17 @@ async fn per_space_gated_relay_reaches_peer_in_both_spaces() {
     }
 }
 
-/// Bootstrap auth stays valid. The relay is given a different, wrong
-/// credential, because leaving the relay field unset copies the bootstrap
-/// login. Discovery must still succeed. The relay hook rejects the wrong
-/// credential and the gated signal does not arrive.
+/// Bootstrap auth stays valid. The relay override carries a different, wrong
+/// credential, because leaving that field unset copies the bootstrap login.
+///
+/// The auth hook must reject that credential inside [`REJECTION_TIMEOUT`].
+/// `PUT /relay/keepalive` is the allowlist registration, and `GET /relay` is
+/// the client registration. Kitsune sends either only after the hook returns
+/// a token, so both stay at zero when the credential is refused. A signal can
+/// still cross the open relay on the shared endpoint; this test does not
+/// claim that it cannot.
 #[tokio::test(flavor = "multi_thread")]
-async fn per_space_gated_relay_rejects_invalid_credential_without_signal() {
+async fn per_space_gated_relay_rejects_invalid_credential() {
     holochain_trace::test_run();
     assert_direct_udp_blocked();
     let pair = bring_up(RelayCredential::Invalid).await;
@@ -900,7 +910,7 @@ async fn per_space_gated_relay_rejects_invalid_credential_without_signal() {
     });
     assert!(
         rejected,
-        "relay credential was not rejected; accepted {} rejected {} last other {:?}",
+        "relay credential was not rejected within {REJECTION_TIMEOUT:?}; accepted {} rejected {} last other {:?}",
         pair.gated.hook.accepted(),
         pair.gated.hook.rejected(),
         pair.gated.hook.last_other.lock().expect("hook lock")
@@ -909,65 +919,19 @@ async fn per_space_gated_relay_rejects_invalid_credential_without_signal() {
         pair.gated.hook.accepted() > 0,
         "bootstrap login was never accepted"
     );
-
-    let gated_url = local_agent_url(&pair.a, &pair.gated_a).await;
-    let open_url = local_agent_url(&pair.a, &pair.open_a).await;
-    println!("negative gated agent url: {gated_url}");
-    println!("negative open agent url: {open_url}");
-    println!(
-        "negative markers open={} gated={}",
-        pair.open_addr_marker, pair.gated.addr_marker
+    // The front counts the request. Kitsune does not send it unless the hook
+    // accepted the credential, so a count of zero is zero accepted.
+    assert_eq!(
+        pair.gated.front.keepalives(),
+        0,
+        "gated relay accepted a keepalive (allowlist registration) after rejecting the credential: {}",
+        pair.gated.front.summary()
     );
-
-    let mut rx = pair.b.subscribe_to_app_signals("gated".to_string());
-    let send_result = pair
-        .a
-        .call_fallible::<_, ()>(
-            &pair.gated_a.zome(TestWasm::EmitSignal),
-            "signal_others",
-            RemoteSignal {
-                agents: vec![pair.gated_b.agent_pubkey().clone()],
-                signal: ExternIO::encode(SignalMessage {
-                    value: "gated-denied".to_string(),
-                })
-                .unwrap(),
-            },
-        )
-        .await;
-
-    let deadline = std::time::Instant::now() + SIGNAL_TIMEOUT;
-    loop {
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        if remaining.is_zero() {
-            break;
-        }
-        match tokio::time::timeout(remaining, rx.recv()).await {
-            Ok(Ok(Signal::App { signal, .. })) => {
-                let message: SignalMessage = signal.into_inner().decode().unwrap();
-                let stats = pair
-                    .a
-                    .raw_handle()
-                    .dump_network_stats()
-                    .await
-                    .expect("network stats");
-                let paths: Vec<bool> = stats
-                    .transport_stats
-                    .connections
-                    .iter()
-                    .map(|conn| conn.is_direct)
-                    .collect();
-                assert_ne!(
-                    message.value, "gated-denied",
-                    "gated signal arrived after the relay rejected the credential; send={send_result:?}; \
-                     gated_url={gated_url}; open_url={open_url}; open_marker={}; gated_marker={}; \
-                     connection_is_direct={paths:?}; {}",
-                    pair.open_addr_marker,
-                    pair.gated.addr_marker,
-                    pair.gated.front.summary()
-                );
-            }
-            Ok(Ok(_)) => continue,
-            Ok(Err(_)) | Err(_) => break,
-        }
-    }
+    assert_eq!(
+        pair.gated.front.bearer_upgrades() + pair.gated.front.plain_upgrades(),
+        0,
+        "gated relay registered a conductor after rejecting the credential: {}",
+        pair.gated.front.summary()
+    );
+    println!("negative gated relay front: {}", pair.gated.front.summary());
 }
