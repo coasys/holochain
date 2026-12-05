@@ -1058,6 +1058,26 @@ impl HolochainP2pActor {
             let mut iroh_transport_config: kitsune2_transport_iroh::IrohTransportModConfig =
                 config.get_module_config().unwrap_or_default();
             iroh_transport_config.iroh_transport.relay_url = Some(relay_url.clone());
+            // Kitsune reads auth_material_relay_base64 only from a per-space
+            // override. Leave the transport builder's own relay credential in
+            // place for the default space. One login covers bootstrap and relay
+            // when the space does not name a separate relay credential.
+            let relay_auth = space_overrides
+                .base64_relay_auth_material
+                .clone()
+                .or_else(|| space_overrides.base64_auth_material.clone());
+            if let Some(relay_auth) = relay_auth {
+                iroh_transport_config
+                    .iroh_transport
+                    .auth_material_relay_base64 = Some(relay_auth);
+            }
+            // The override is a whole module config. Its default
+            // relay_allow_plain_text=false would clear the flag the test
+            // transport set, and Kitsune would reject a local http relay.
+            #[cfg(feature = "test_utils")]
+            {
+                iroh_transport_config.iroh_transport.relay_allow_plain_text = true;
+            }
             config.set_module_config(&iroh_transport_config)?;
             override_needed = true;
         }
@@ -2995,6 +3015,7 @@ mod tests {
             bootstrap_url: Some("http://override:1234".to_string()),
             relay_url: Some("wss://override:5678".to_string()),
             base64_auth_material: None,
+            base64_relay_auth_material: None,
         };
         let overrides = actor_p2p
             .space_config_override(space_overrides)
@@ -3030,6 +3051,7 @@ mod tests {
             bootstrap_url: Some("http://override:1234".to_string()),
             relay_url: Some("wss://override:5678".to_string()),
             base64_auth_material: None,
+            base64_relay_auth_material: None,
         };
         let overrides = actor_p2p
             .space_config_override(space_overrides)
@@ -3052,6 +3074,128 @@ mod tests {
             iroh_transport_config.iroh_transport.relay_url,
             Some("wss://override:5678".to_string()),
             "relay_url should match"
+        );
+        assert!(
+            iroh_transport_config
+                .iroh_transport
+                .auth_material_relay_base64
+                .is_none(),
+            "relay auth stays unset when the override names neither credential"
+        );
+    }
+
+    /// An explicit per-space relay credential is copied onto the iroh module.
+    /// It does not replace the bootstrap credential.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn explicit_relay_auth_is_used_for_the_space_relay() {
+        let actor = test_p2p_actor_iroh().await;
+        let actor_p2p: Arc<HolochainP2pActor> =
+            Arc::downcast(actor).expect("failed to downcast actor");
+
+        let space_overrides = CellConfigOverrides {
+            bootstrap_url: Some("http://override:1234".to_string()),
+            relay_url: Some("http://gated-relay:5678".to_string()),
+            base64_auth_material: Some("Ym9vdHN0cmFw".to_string()),
+            base64_relay_auth_material: Some("cmVsYXk=".to_string()),
+        };
+        let overrides = actor_p2p
+            .space_config_override(space_overrides)
+            .expect("failed to get overrides")
+            .expect("overrides should be some");
+
+        let bootstrap_config: kitsune2_core::factories::CoreBootstrapModConfig = overrides
+            .get_module_config()
+            .expect("failed to get bootstrap config");
+        assert_eq!(
+            bootstrap_config
+                .core_bootstrap
+                .auth_material_base64
+                .as_deref(),
+            Some("Ym9vdHN0cmFw"),
+        );
+
+        let iroh_transport_config: kitsune2_transport_iroh::IrohTransportModConfig = overrides
+            .get_module_config()
+            .expect("failed to get iroh transport config");
+        assert_eq!(
+            iroh_transport_config.iroh_transport.relay_url.as_deref(),
+            Some("http://gated-relay:5678"),
+        );
+        assert_eq!(
+            iroh_transport_config
+                .iroh_transport
+                .auth_material_relay_base64
+                .as_deref(),
+            Some("cmVsYXk="),
+            "explicit relay auth must win over bootstrap auth"
+        );
+    }
+
+    /// Nico: the gated bootstrap and the gated relay share one login.
+    /// A relay URL with no relay credential reuses `base64_auth_material`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn relay_auth_falls_back_to_bootstrap_auth() {
+        let actor = test_p2p_actor_iroh().await;
+        let actor_p2p: Arc<HolochainP2pActor> =
+            Arc::downcast(actor).expect("failed to downcast actor");
+
+        let space_overrides = CellConfigOverrides {
+            bootstrap_url: Some("http://override:1234".to_string()),
+            relay_url: Some("http://gated-relay:5678".to_string()),
+            base64_auth_material: Some("c2FtZS1sb2dpbg==".to_string()),
+            base64_relay_auth_material: None,
+        };
+        let overrides = actor_p2p
+            .space_config_override(space_overrides)
+            .expect("failed to get overrides")
+            .expect("overrides should be some");
+
+        let iroh_transport_config: kitsune2_transport_iroh::IrohTransportModConfig = overrides
+            .get_module_config()
+            .expect("failed to get iroh transport config");
+        assert_eq!(
+            iroh_transport_config
+                .iroh_transport
+                .auth_material_relay_base64
+                .as_deref(),
+            Some("c2FtZS1sb2dpbg=="),
+            "unset relay auth falls back to the space bootstrap auth"
+        );
+    }
+
+    /// Kitsune ignores relay auth that has no relay URL. Do not set the field.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn relay_auth_is_not_applied_without_relay_url() {
+        let actor = test_p2p_actor_iroh().await;
+        let actor_p2p: Arc<HolochainP2pActor> =
+            Arc::downcast(actor).expect("failed to downcast actor");
+
+        let space_overrides = CellConfigOverrides {
+            bootstrap_url: Some("http://override:1234".to_string()),
+            relay_url: None,
+            base64_auth_material: Some("Ym9vdHN0cmFw".to_string()),
+            base64_relay_auth_material: Some("cmVsYXk=".to_string()),
+        };
+        let overrides = actor_p2p
+            .space_config_override(space_overrides)
+            .expect("failed to get overrides")
+            .expect("bootstrap override should still be some");
+
+        let json = serde_json::to_string(&overrides).expect("serialize config");
+        assert!(
+            !json.contains("authMaterialRelayBase64"),
+            "relay auth must not be written when relay_url is unset: {json}"
+        );
+
+        let bootstrap_config: kitsune2_core::factories::CoreBootstrapModConfig = overrides
+            .get_module_config()
+            .expect("failed to get bootstrap config");
+        assert_eq!(
+            bootstrap_config
+                .core_bootstrap
+                .auth_material_base64
+                .as_deref(),
+            Some("Ym9vdHN0cmFw"),
         );
     }
 
