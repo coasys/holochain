@@ -2630,16 +2630,8 @@ mod app_status_impls {
                 (Some(app), None) => Some(app),
                 (app, Some(conductor)) => {
                     let mut merged = app.unwrap_or_default();
-                    if merged.bootstrap_url.is_none() {
-                        merged.bootstrap_url =
-                            conductor.bootstrap_url.as_ref().map(|u| u.to_string());
-                    }
-                    if merged.relay_url.is_none() {
-                        merged.relay_url = conductor.relay_url.as_ref().map(|u| u.to_string());
-                    }
-                    if merged.base64_auth_material.is_none() {
-                        merged.base64_auth_material = conductor.base64_auth_material.clone();
-                    }
+                    conductor
+                        .fill_cell_overrides(&mut merged, self.config.network.relay_url.as_str());
                     if merged.is_overriding() {
                         Some(merged)
                     } else {
@@ -2910,6 +2902,10 @@ mod app_status_impls {
         }
 
         /// Get from [`AppManifest`] the [`CellConfigOverrides`] to apply when creating cells for the app.
+        ///
+        /// Manifests carry bootstrap and relay URLs only. Per-space auth,
+        /// including `base64_relay_auth_material`, is filled from the conductor
+        /// `space_overrides` in [`Self::resolve_cell_overrides`].
         pub(crate) fn p2p_config_overrides(manifest: &AppManifest) -> Option<CellConfigOverrides> {
             let mut overrides = CellConfigOverrides::default();
             match manifest {
