@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## \[Unreleased\]
 
+- Add `NetworkConfig.space_overrides`, keyed by DNA hash, so a space can set its own bootstrap URL, relay URL, bootstrap auth material, and relay auth material. `SpaceNetworkOverride::fill_cell_overrides` copies a relay credential only when the effective relay URL is the one configured beside it and is not the conductor's public relay. When that relay credential is unset, the space's bootstrap login is used for that relay. `Debug` prints both auth fields as `<redacted>`.
+
 ## 0.7.2
 
 ## 0.7.2-rc.0

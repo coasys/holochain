@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Merge conductor `space_overrides` into the cell network config when cells are created, so one conductor can join a gated DNA space and open spaces at the same time. App manifest bootstrap and relay URLs still take priority. The relay credential is applied only for the relay URL configured beside it, and not for the conductor's public relay.
+
 ## 0.7.2
 
 ## 0.7.2-rc.0

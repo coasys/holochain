@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## \[Unreleased\]
 
+- Add `optional_url2_schema` so an optional `Url2` field can be described in JSON Schema.
+
 ## 0.7.2
 
 ## 0.7.1
