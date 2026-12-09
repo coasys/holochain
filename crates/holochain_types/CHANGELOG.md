@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## \[Unreleased\]
 
+- Add `base64_auth_material` and `base64_relay_auth_material` to `CellConfigOverrides`. `Debug` prints both as `<redacted>`, and either field counts as an override.
+
 ## 0.7.2
 
 ## 0.7.2-rc.0
