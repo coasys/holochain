@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- A conductor can give one DNA space its own bootstrap server, relay, and relay credential, including when that cell joins the network to restore its source chain, while other spaces stay on the conductor defaults. App manifest bootstrap and relay URLs still take priority. \#6100
+- A space override's relay credential is used for that space's relay; when it is unset, the space's bootstrap credential is used. \#6100
+
 ## 0.8.0-dev.18
 
 - Fix a persisted scheduled function that returns no next schedule deleting an ephemeral schedule requested for it while the invocation was running; only the persisted row is now removed, so the new request survives. \#6077
